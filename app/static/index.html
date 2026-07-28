@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>NoSQLLM</title>
+    <link rel="stylesheet" href="/static/styles.css" />
+  </head>
+  <body>
+    <main class="shell">
+      <section class="hero">
+        <p class="eyebrow">NoSQLLM</p>
+        <h1>Query NoSQL snapshots with guardrails.</h1>
+        <p class="lede">
+          Upload CSV or JSON, or point the app at MongoDB and S3. It builds schema context,
+          indexes documents, plans safe read-only analysis, and answers natural-language questions.
+        </p>
+      </section>
+
+      <section class="grid">
+        <article class="card">
+          <h2>1. Upload a file</h2>
+          <form id="upload-form">
+            <label>
+              Label
+              <input type="text" name="label" placeholder="Partner token export" />
+            </label>
+            <label>
+              File
+              <input type="file" name="file" accept=".csv,.json,.jsonl,.ndjson" required />
+            </label>
+            <button type="submit">Index upload</button>
+          </form>
+          <pre id="upload-result" class="result"></pre>
+        </article>
+
+        <article class="card">
+          <h2>2. Index a remote source</h2>
+          <form id="source-form">
+            <label>
+              Source type
+              <select name="source_type">
+                <option value="mongo">MongoDB</option>
+                <option value="s3">S3</option>
+              </select>
+            </label>
+            <label>
+              Label
+              <input type="text" name="label" placeholder="Production auth tokens" required />
+            </label>
+            <label>
+              Mongo URI
+              <input type="text" name="mongo_uri" placeholder="mongodb+srv://..." />
+            </label>
+            <label>
+              Database
+              <input type="text" name="database" placeholder="auth" />
+            </label>
+            <label>
+              Collection
+              <input type="text" name="collection" placeholder="tokens" />
+            </label>
+            <label>
+              S3 URI
+              <input type="text" name="s3_uri" placeholder="s3://bucket/path/" />
+            </label>
+            <label>
+              AWS region
+              <input type="text" name="aws_region" placeholder="us-east-1" />
+            </label>
+            <label>
+              File format
+              <input type="text" name="file_format" placeholder="jsonl or csv" />
+            </label>
+            <label>
+              Limit
+              <input type="number" name="limit" value="250" min="1" max="5000" />
+            </label>
+            <button type="submit">Index remote source</button>
+          </form>
+          <pre id="source-result" class="result"></pre>
+        </article>
+      </section>
+
+      <section class="card">
+        <h2>3. Ask a question</h2>
+        <div class="source-row">
+          <button id="refresh-sources" type="button">Refresh sources</button>
+          <select id="source-select"></select>
+        </div>
+        <form id="query-form">
+          <label>
+            Question
+            <textarea
+              name="question"
+              rows="5"
+              placeholder="Which partners have active tokens older than 90 days without revocation?"
+              required
+            ></textarea>
+          </label>
+          <button type="submit">Run analysis</button>
+        </form>
+        <pre id="query-result" class="result tall"></pre>
+      </section>
+    </main>
+
+    <script>
+      const sourceSelect = document.getElementById("source-select");
+
+      async function refreshSources() {
+        const response = await fetch("/api/sources");
+        const sources = await response.json();
+        sourceSelect.innerHTML = "";
+
+        if (!sources.length) {
+          const option = document.createElement("option");
+          option.textContent = "No indexed sources yet";
+          option.value = "";
+          sourceSelect.appendChild(option);
+          return;
+        }
+
+        for (const source of sources) {
+          const option = document.createElement("option");
+          option.value = source.source_id;
+          option.textContent = `${source.label} (${source.document_count} docs)`;
+          sourceSelect.appendChild(option);
+        }
+      }
+
+      async function postForm(formData, endpoint, outputEl) {
+        const response = await fetch(endpoint, { method: "POST", body: formData });
+        const payload = await response.json();
+        outputEl.textContent = JSON.stringify(payload, null, 2);
+        if (!response.ok) {
+          throw new Error(payload.detail || "Request failed");
+        }
+        await refreshSources();
+      }
+
+      document.getElementById("upload-form").addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const outputEl = document.getElementById("upload-result");
+        outputEl.textContent = "Indexing upload...";
+        try {
+          const formData = new FormData(event.target);
+          await postForm(formData, "/api/ingest/upload", outputEl);
+        } catch (error) {
+          outputEl.textContent = error.message;
+        }
+      });
+
+      document.getElementById("source-form").addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const outputEl = document.getElementById("source-result");
+        outputEl.textContent = "Indexing remote source...";
+
+        const raw = Object.fromEntries(new FormData(event.target).entries());
+        raw.limit = Number(raw.limit || 250);
+        for (const key of Object.keys(raw)) {
+          if (raw[key] === "") {
+            delete raw[key];
+          }
+        }
+
+        const response = await fetch("/api/ingest/source", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(raw),
+        });
+        const payload = await response.json();
+        outputEl.textContent = JSON.stringify(payload, null, 2);
+        if (response.ok) {
+          await refreshSources();
+        }
+      });
+
+      document.getElementById("query-form").addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const outputEl = document.getElementById("query-result");
+        outputEl.textContent = "Running analysis...";
+
+        const form = new FormData(event.target);
+        const response = await fetch("/api/query", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            source_id: sourceSelect.value,
+            question: form.get("question"),
+            top_k: 6,
+          }),
+        });
+        const payload = await response.json();
+        outputEl.textContent = JSON.stringify(payload, null, 2);
+      });
+
+      document.getElementById("refresh-sources").addEventListener("click", refreshSources);
+      refreshSources();
+    </script>
+  </body>
+</html>

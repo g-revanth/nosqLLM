@@ -1,0 +1,16 @@
+fastapi>=0.111.0
+uvicorn[standard]>=0.30.0
+python-multipart>=0.0.9
+pydantic>=1.10,<3.0
+
+# Core retrieval integrations
+boto3>=1.34.0
+pymongo>=4.7.0
+openai>=1.35.0
+langchain>=0.2.0
+langchain-core>=0.2.0
+langchain-community>=0.2.0
+langchain-text-splitters>=0.2.0
+langchain-openai>=0.1.0
+faiss-cpu>=1.8.0
+elasticsearch>=8.14.0
